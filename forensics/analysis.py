@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import List
 
+from .ai_detect import AIResult
 from .metadata import PhotoMetadata
 
 EDITORS = [
@@ -59,8 +60,46 @@ def analyze(meta: PhotoMetadata) -> List[Finding]:
     return findings
 
 
+AI_HIGH = 0.7
+AI_LOW = 0.3
+
+
+def analyze_ai(ai: AIResult) -> List[Finding]:
+    """Выводы по признакам генерации нейросетью."""
+    findings: List[Finding] = []
+    for sig in ai.signals:
+        findings.append(Finding("AI_METADATA", WARNING, f"Признак ИИ-генерации: {sig}"))
+    if ai.c2pa and not ai.signals:
+        findings.append(Finding(
+            "C2PA_FOUND", INFO,
+            "Есть Content Credentials (C2PA) — история создания файла записана. "
+            "Проверить подпись можно на contentcredentials.org/verify.",
+        ))
+    p = ai.ml_probability
+    if p is not None:
+        pct = round(p * 100)
+        if p >= AI_HIGH:
+            findings.append(Finding("AI_MODEL_HIGH", WARNING,
+                                    f"Нейросеть-детектор: вероятность ИИ-генерации {pct}% — высокая."))
+        elif p >= AI_LOW:
+            findings.append(Finding("AI_MODEL_UNSURE", INFO,
+                                    f"Нейросеть-детектор: вероятность ИИ-генерации {pct}% — модель не уверена."))
+        else:
+            findings.append(Finding("AI_MODEL_LOW", INFO,
+                                    f"Нейросеть-детектор: вероятность ИИ-генерации {pct}% — похоже на настоящее фото."))
+    if p is not None and ai.small_image:
+        findings.append(Finding("AI_MODEL_SMALL", INFO,
+                                "Изображение меньше 256 px — оценка нейросети ненадёжна."))
+    if ai.ml_error:
+        findings.append(Finding("AI_MODEL_ERROR", INFO, f"Нейросетевая проверка не выполнена: {ai.ml_error}"))
+    return findings
+
+
 def verdict(findings: List[Finding]) -> str:
     """Короткий итог для шапки отчёта."""
+    codes = {f.code for f in findings}
+    if codes & {"AI_METADATA", "AI_MODEL_HIGH"}:
+        return "Обнаружены признаки генерации нейросетью — изображение, вероятно, не является фотографией."
     if any(f.level == WARNING for f in findings):
         return "Есть признаки вмешательства или потери данных — требуется дополнительная проверка."
     return "Признаков редактирования по метаданным не обнаружено."

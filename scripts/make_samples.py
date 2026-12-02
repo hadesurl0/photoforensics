@@ -1,11 +1,32 @@
-"""Создаёт тестовые фото в samples/: «подделку» с EXIF и GPS и «чистое» фото без метаданных."""
+"""Создаёт тестовые фото в samples/:
+- demo_fake.jpg — «подделка» с EXIF, Photoshop и GPS;
+- demo_clean.jpg — фото без метаданных;
+- demo_ai_sd.png — картинка со служебным блоком Stable Diffusion;
+- demo_ai_xmp.jpg — картинка с меткой IPTC «создано ИИ».
+"""
 
 from pathlib import Path
 
 from PIL import Image, ImageDraw
+from PIL.PngImagePlugin import PngInfo
 from PIL.TiffImagePlugin import IFDRational as R
 
 OUT = Path(__file__).resolve().parent.parent / "samples"
+
+SD_PARAMS = (
+    "photo of a cat on a skateboard, golden hour, 35mm\n"
+    "Negative prompt: blurry, lowres\n"
+    "Steps: 30, Sampler: DPM++ 2M Karras, CFG scale: 7, Seed: 1234567, Size: 800x600, "
+    "Model: sd_xl_base_1.0"
+)
+
+XMP = (
+    '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>'
+    '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+    '<rdf:Description rdf:about="" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/">'
+    '<Iptc4xmpExt:DigitalSourceType>http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia'
+    '</Iptc4xmpExt:DigitalSourceType></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>'
+)
 
 
 def gradient(color_a, color_b, size=(800, 600)):
@@ -36,6 +57,15 @@ def main():
     fake.save(OUT / "demo_fake.jpg", exif=exif)
 
     gradient((60, 140, 220), (20, 40, 90)).save(OUT / "demo_clean.jpg")
+
+    png = PngInfo()
+    png.add_text("parameters", SD_PARAMS)
+    gradient((240, 90, 140), (40, 200, 190)).save(OUT / "demo_ai_sd.png", pnginfo=png)
+
+    ai = gradient((90, 220, 120), (30, 60, 160))
+    ai_exif = ai.getexif()
+    ai_exif[0x0131] = "Adobe Firefly"
+    ai.save(OUT / "demo_ai_xmp.jpg", exif=ai_exif, xmp=XMP.encode())
     print(f"Готово: {OUT}")
 
 

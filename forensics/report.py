@@ -4,18 +4,22 @@ import json
 from datetime import datetime
 from typing import Optional
 
-from .analysis import analyze, verdict
+from .ai_detect import detect
+from .analysis import analyze, analyze_ai, verdict
 from .hashing import file_hashes
 from .metadata import extract_metadata, readable
 
 
-def build_report(data: bytes, filename: str, analyzed_at: Optional[datetime] = None) -> dict:
-    """Полный анализ файла: хэши, метаданные, выводы."""
+def build_report(data: bytes, filename: str, analyzed_at: Optional[datetime] = None,
+                 use_ml: bool = False, source: Optional[str] = None) -> dict:
+    """Полный анализ файла: хэши, метаданные, признаки ИИ, выводы."""
     meta = extract_metadata(data)
-    findings = analyze(meta)
+    ai = detect(data, meta.exif, use_ml=use_ml)
+    findings = analyze(meta) + analyze_ai(ai)
     return {
         "tool": "PhotoForensics",
         "analyzed_at": (analyzed_at or datetime.now()).isoformat(timespec="seconds"),
+        "source": source,
         "file": {
             "name": filename,
             "size_bytes": len(data),
@@ -31,10 +35,12 @@ def build_report(data: bytes, filename: str, analyzed_at: Optional[datetime] = N
             "latitude": meta.latitude,
             "longitude": meta.longitude,
         },
+        "ai": ai.to_dict(),
         "findings": [f.__dict__ for f in findings],
         "verdict": verdict(findings),
         "exif": {k: readable(v) for k, v in meta.exif.items()},
         "gps": {k: readable(v) for k, v in meta.gps.items()},
+        "text": {k: (v if len(v) <= 2000 else v[:2000] + "…") for k, v in meta.text.items()},
     }
 
 
@@ -51,6 +57,7 @@ def report_to_text(report: dict) -> str:
         "=" * 40,
         f"Дата анализа:   {report['analyzed_at']}",
         f"Файл:           {f['name']}",
+        f"Источник:       {report.get('source') or 'загружен вручную'}",
         f"Размер:         {f['size_bytes']} байт",
         f"Формат:         {f['format']}",
         f"Разрешение:     {f['resolution']}",
@@ -68,6 +75,15 @@ def report_to_text(report: dict) -> str:
     ]
     if s["latitude"] is not None:
         lines.append(f"GPS:            {s['latitude']}, {s['longitude']}")
+    ai = report.get("ai") or {}
+    lines += ["", "ПРОВЕРКА НА ИИ-ГЕНЕРАЦИЮ"]
+    lines.append(f"Следы в метаданных: {'да' if ai.get('signals') else 'нет'}"
+                 + (f" ({ai['generator']})" if ai.get("generator") else ""))
+    lines.append(f"Content Credentials (C2PA): {'есть' if ai.get('c2pa') else 'нет'}")
+    if ai.get("ml_probability") is not None:
+        lines.append(f"Нейросеть-детектор: {round(ai['ml_probability'] * 100)}% ({ai.get('ml_model')})")
+    else:
+        lines.append("Нейросеть-детектор: не запускался")
     lines += ["", "ВЫВОДЫ"]
     lines += [f"- [{x['level'].upper()}] {x['message']}" for x in report["findings"]] or ["- нет"]
     lines += ["", f"ИТОГ: {report['verdict']}"]

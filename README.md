@@ -1,6 +1,6 @@
 # 🕵️ PhotoForensics
 
-**Криминалистический анализ метаданных фотографий.** Загружаешь фото и получаешь, на какое устройство его сняли, когда и где, редактировали ли его, а также цифровой отпечаток файла и готовые выводы эксперта.
+**Криминалистический анализ фотографий.** Загружаешь фото (файлом, ссылкой с сайта или с камеры) и получаешь, на какое устройство его сняли, когда и где, редактировали ли его, **не сгенерировано ли оно нейросетью**, а также цифровой отпечаток файла и готовые выводы эксперта.
 
 Учебный проект по дисциплине «Цифровая криминалистика», МУИТ (IITU), Алматы.
 
@@ -29,8 +29,35 @@ PhotoForensics автоматизирует первый шаг эксперти
 | Нет модели устройства | Источник съёмки не установлен |
 | Есть GPS | Показываем место съёмки |
 
+- **Проверка на ИИ-генерацию** (подробнее ниже).
+- **Три способа загрузки**: файл, ссылка с сайта (прямая на картинку или на страницу: берём её `og:image`), камера браузера.
 - **Отчёт** в TXT и JSON.
 - **Веб-интерфейс** (Streamlit) и **CLI** для пакетной проверки.
+
+## Проверка на ИИ-генерацию
+
+Работает в два слоя.
+
+**1. Следы в метаданных** (всегда включено, без лишних зависимостей):
+
+| Что ищем | О чём говорит |
+|---|---|
+| PNG-блок `parameters` с `Steps / Sampler / CFG scale` | Stable Diffusion (AUTOMATIC1111, Forge) |
+| PNG-блоки `prompt` / `workflow` | ComfyUI |
+| `invokeai_metadata`, `Dream`, `fooocus_scheme` | InvokeAI, Fooocus |
+| IPTC `DigitalSourceType = trainedAlgorithmicMedia` | Файл помечен как созданный ИИ (Adobe Firefly, Google, Meta и др.) |
+| Content Credentials (C2PA) с генератором | OpenAI, Adobe Firefly и другие, кто подписывает файлы |
+| `Software` = Midjourney, DALL·E, Firefly, Шедеврум… | Генератор указан явно |
+
+**2. Нейросеть-детектор** (опционально): модель [`haywoodsloan/ai-image-detector-deploy`](https://huggingface.co/haywoodsloan/ai-image-detector-deploy) (SwinV2, Apache-2.0) оценивает вероятность генерации по самим пикселям.
+
+```bash
+pip install -r requirements-ml.txt   # torch + transformers, ~1 ГБ вместе с моделью
+```
+
+Модель скачивается при первом запуске. Другую модель можно задать переменной `PHOTOFORENSICS_AI_MODEL`.
+
+> ⚠️ Детекторы ИИ ошибаются в обе стороны, особенно на маленьких и пережатых картинках. Результат — **вероятность, а не доказательство**. Следы в метаданных легко стереть, поэтому их отсутствие ничего не гарантирует.
 
 ## Быстрый старт
 
@@ -45,6 +72,8 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 
 pip install -r requirements.txt
 python scripts/make_samples.py   # создаст тестовые фото в samples/
+
+pip install -r requirements-ml.txt   # по желанию: нейросетевая проверка на ИИ
 ```
 
 ### Веб-интерфейс
@@ -53,7 +82,11 @@ python scripts/make_samples.py   # создаст тестовые фото в s
 streamlit run app.py
 ```
 
-Откроется `http://localhost:8501`. Загрузи `samples/demo_fake.jpg`, и программа покажет iPhone 13, Photoshop, разницу дат и точку в Алматы.
+Откроется `http://localhost:8501`. Три вкладки: **Файл**, **Ссылка с сайта**, **Камера**.
+
+- `samples/demo_fake.jpg`: iPhone 13, Photoshop, разница дат, точка в Алматы.
+- `samples/demo_ai_sd.png`: следы Stable Diffusion.
+- `samples/demo_ai_xmp.jpg`: метка «создано ИИ» и Adobe Firefly.
 
 ### Командная строка
 
@@ -61,6 +94,7 @@ streamlit run app.py
 python -m forensics samples/demo_fake.jpg              # отчёт в консоль
 python -m forensics samples/*.jpg --json               # JSON по всем файлам
 python -m forensics photo.jpg -o report.txt            # сохранить отчёт
+python -m forensics https://site.kz/photo.jpg --ml     # по ссылке + нейросеть
 ```
 
 ### Тесты
@@ -77,6 +111,8 @@ photoforensics/
 ├── forensics/
 │   ├── metadata.py         # чтение EXIF и GPS
 │   ├── hashing.py          # MD5 / SHA-1 / SHA-256
+│   ├── ai_detect.py        # проверка на ИИ-генерацию
+│   ├── fetch.py            # загрузка по ссылке (og:image)
 │   ├── analysis.py         # правила → выводы эксперта
 │   ├── report.py           # отчёт TXT / JSON
 │   └── __main__.py         # CLI
@@ -89,6 +125,8 @@ photoforensics/
 1. Сфоткать что-нибудь на телефон с включённой геолокацией, загрузить **оригинал**. Программа покажет устройство, время и место.
 2. Отправить то же фото себе в Telegram, скачать и загрузить снова. Вывод: **«метаданные отсутствуют»**.
 3. Загрузить фото после редактора. Вывод: **«обработано в редакторе»** и разница дат.
+4. Сгенерировать картинку в нейросети (ChatGPT, Шедеврум, Firefly), загрузить оригинал. Покажет следы генератора или высокий процент у детектора.
+5. Вставить ссылку на объявление с OLX или Krisha. Программа сама найдёт главное фото страницы.
 
 ## Ограничения
 
@@ -98,14 +136,17 @@ photoforensics/
 
 ## Планы
 
+- [x] Проверка на ИИ-генерацию
+- [x] Загрузка по ссылке и с камеры
 - [ ] ELA (Error Level Analysis): поиск монтажа по пикселям
+- [ ] Проверка подписи C2PA
 - [ ] PDF-отчёт с подписью эксперта
 - [ ] Поддержка HEIC и видео
 - [ ] Проверка целой папки с выгрузкой в CSV
 
 ## Стек
 
-Python · Streamlit · Pillow · pandas · pytest
+Python · Streamlit · Pillow · pandas · pytest · (опционально) PyTorch + 🤗 Transformers
 
 ## Команда
 

@@ -64,7 +64,7 @@ pip install -r requirements-ml.txt   # torch + transformers, ~1 ГБ вмест�
 Нужен Python 3.9+.
 
 ```bash
-git clone https://github.com/had3s09/photoforensics.git
+git clone https://github.com/hadesurl0/photoforensics.git
 cd photoforensics
 
 python -m venv .venv
@@ -151,8 +151,8 @@ Python · Streamlit · Pillow · pandas · pytest · (опционально) Py
 ## Команда
 
 - Мирланов Айдархан
-- [ФИО]
-- [ФИО]
+- Жумаханова Камила
+- Мурат Ринат
 
 ## Лицензия
 

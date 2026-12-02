@@ -17,6 +17,7 @@ class PhotoMetadata:
     height: int
     exif: dict = field(default_factory=dict)
     gps: dict = field(default_factory=dict)
+    text: dict = field(default_factory=dict)
     latitude: Optional[float] = None
     longitude: Optional[float] = None
 
@@ -47,7 +48,7 @@ class PhotoMetadata:
 
     @property
     def has_metadata(self) -> bool:
-        return bool(self.exif or self.gps)
+        return bool(self.exif or self.gps or self.text)
 
     @property
     def has_gps(self) -> bool:
@@ -84,6 +85,11 @@ def extract_metadata(data: bytes) -> PhotoMetadata:
 
     gps = {ExifTags.GPSTAGS.get(k, str(k)): v for k, v in raw.get_ifd(GPS_IFD).items()}
 
+    text = {
+        str(k): v for k, v in (img.info or {}).items()
+        if isinstance(v, str) and k not in ("exif", "icc_profile") and v.strip()
+    }
+
     lat = lon = None
     if "GPSLatitude" in gps and "GPSLongitude" in gps:
         try:
@@ -98,6 +104,7 @@ def extract_metadata(data: bytes) -> PhotoMetadata:
         height=img.height,
         exif=exif,
         gps=gps,
+        text=text,
         latitude=lat,
         longitude=lon,
     )

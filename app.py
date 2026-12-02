@@ -3,29 +3,79 @@
 import pandas as pd
 import streamlit as st
 
-from forensics import build_report, report_to_json, report_to_text
+from forensics import FetchError, build_report, fetch_image, report_to_json, report_to_text
+from forensics.ai_detect import DEFAULT_MODEL, ml_available
 
 LEVEL_VIEW = {"warning": st.warning, "info": st.info}
+TYPES = ["jpg", "jpeg", "png", "tiff", "tif", "webp"]
 
 st.set_page_config(page_title="PhotoForensics", page_icon="🕵️", layout="centered")
 st.title("🕵️ PhotoForensics")
-st.caption("Криминалистический анализ метаданных фотографий")
+st.caption("Криминалистический анализ фото: метаданные, хэши, GPS и проверка на ИИ-генерацию")
 
-file = st.file_uploader("Загрузите фото (улику)", type=["jpg", "jpeg", "png", "tiff", "tif", "webp"])
+with st.sidebar:
+    st.header("⚙️ Настройки")
+    has_ml = ml_available()
+    use_ml = st.toggle("🤖 Нейросетевая проверка на ИИ", value=has_ml, disabled=not has_ml)
+    if has_ml:
+        st.caption(f"Модель: `{DEFAULT_MODEL}`. Первый запуск скачивает её (~800 МБ).")
+    else:
+        st.caption("Чтобы включить, установи: `pip install -r requirements-ml.txt`")
+    st.caption("Проверка по метаданным на ИИ работает всегда.")
 
-if not file:
-    st.info("Загрузите фото, чтобы увидеть устройство, даты, программу, GPS и цифровой отпечаток файла.")
+tab_file, tab_url, tab_cam = st.tabs(["📁 Файл", "🔗 Ссылка с сайта", "📷 Камера"])
+
+with tab_file:
+    up = st.file_uploader("Загрузите фото (улику)", type=TYPES)
+    if up and st.session_state.get("up_id") != up.file_id:
+        st.session_state["up_id"] = up.file_id
+        st.session_state["photo"] = (up.getvalue(), up.name, None)
+
+with tab_url:
+    st.caption("Прямая ссылка на картинку или ссылка на страницу (объявление, пост, статья) — "
+               "возьмём её главное изображение.")
+    with st.form("url_form", clear_on_submit=False):
+        url = st.text_input("Ссылка", placeholder="https://…")
+        go = st.form_submit_button("Скачать и проверить")
+    if go and url:
+        with st.spinner("Скачиваем изображение…"):
+            try:
+                st.session_state["photo"] = fetch_image(url)
+            except FetchError as e:
+                st.error(str(e))
+
+with tab_cam:
+    shot = st.camera_input("Сделать снимок")
+    if shot and st.session_state.get("cam_id") != shot.file_id:
+        st.session_state["cam_id"] = shot.file_id
+        st.session_state["photo"] = (shot.getvalue(), "camera.jpg", "камера браузера")
+
+if "photo" not in st.session_state:
+    st.info("Загрузите фото, вставьте ссылку или сделайте снимок — покажем устройство, даты, программу, "
+            "GPS, цифровой отпечаток и признаки генерации нейросетью.")
     st.stop()
 
-data = file.getvalue()
+data, name, source = st.session_state["photo"]
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def analyze(data: bytes, name: str, source, use_ml: bool):
+    return build_report(data, name, use_ml=use_ml, source=source)
+
 
 try:
-    report = build_report(data, file.name)
+    with st.spinner("Анализируем…" + (" (нейросеть может думать несколько секунд)" if use_ml else "")):
+        report = analyze(data, name, source, use_ml)
 except Exception as e:
     st.error(f"Не удалось прочитать файл как изображение: {e}")
     st.stop()
 
 st.image(data, width=360)
+if source and source.startswith("http"):
+    short = source if len(source) <= 80 else source[:77] + "…"
+    st.caption(f"Источник: [{short}]({source})")
+    st.caption("ℹ️ Сайты и мессенджеры обычно пережимают фото и стирают метаданные — "
+               "их отсутствие здесь нормально.")
 
 st.subheader("🔐 Цифровой отпечаток улики")
 h = report["hashes"]
@@ -45,6 +95,27 @@ main = {
 }
 st.table(pd.DataFrame(main.items(), columns=["Поле", "Значение"]))
 
+st.subheader("🤖 Проверка на ИИ-генерацию")
+ai = report["ai"]
+c1, c2 = st.columns(2)
+with c1:
+    st.metric("Следы ИИ в метаданных", "Найдены" if ai["signals"] else "Нет",
+              help="PNG-параметры Stable Diffusion/ComfyUI, метка IPTC, C2PA, поле Software")
+    if ai["generator"]:
+        st.caption(f"Генератор: **{ai['generator']}**")
+with c2:
+    p = ai["ml_probability"]
+    if p is not None:
+        st.metric("Нейросеть-детектор", f"{round(p * 100)}% ИИ")
+        st.progress(p)
+    elif not ai["ml_available"]:
+        st.metric("Нейросеть-детектор", "выкл.")
+        st.caption("Нужен `requirements-ml.txt`")
+    else:
+        st.metric("Нейросеть-детектор", "выкл.")
+st.caption("⚠️ Детекторы ИИ ошибаются: это вероятность, а не доказательство. "
+           "Отсутствие следов в метаданных ничего не гарантирует.")
+
 st.subheader("🚨 Выводы эксперта")
 for x in report["findings"]:
     LEVEL_VIEW.get(x["level"], st.info)(x["message"])
@@ -59,12 +130,14 @@ if s["latitude"] is not None:
     st.markdown(f"[Открыть в Google Maps](https://maps.google.com/?q={s['latitude']},{s['longitude']})")
 
 with st.expander("Все метаданные"):
-    rows = list(report["exif"].items()) + [("GPS " + k, v) for k, v in report["gps"].items()]
+    rows = (list(report["exif"].items())
+            + [("GPS " + k, v) for k, v in report["gps"].items()]
+            + [("Текст " + k, v) for k, v in report["text"].items()])
     if rows:
         st.dataframe(pd.DataFrame(rows, columns=["Тег", "Значение"]), use_container_width=True)
     else:
         st.write("Пусто")
 
-c1, c2 = st.columns(2)
-c1.download_button("📄 Отчёт (TXT)", report_to_text(report), file_name=f"report_{file.name}.txt")
-c2.download_button("🧾 Отчёт (JSON)", report_to_json(report), file_name=f"report_{file.name}.json")
+d1, d2 = st.columns(2)
+d1.download_button("📄 Отчёт (TXT)", report_to_text(report), file_name=f"report_{name}.txt")
+d2.download_button("🧾 Отчёт (JSON)", report_to_json(report), file_name=f"report_{name}.json")

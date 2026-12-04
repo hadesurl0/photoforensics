@@ -1,0 +1,17 @@
+{
+  "clean": {
+    "n": 49,
+    "ela": 0,
+    "copymove": 0
+  },
+  "splice": {
+    "n": 49,
+    "ela": 2,
+    "copymove": 0
+  },
+  "copymove": {
+    "n": 49,
+    "ela": 0,
+    "copymove": 36
+  }
+}

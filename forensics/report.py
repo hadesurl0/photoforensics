@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Optional
 
 from .ai_detect import detect
-from .analysis import analyze, analyze_ai, verdict
+from .analysis import INFO, Finding, analyze, analyze_ai, verdict
 from .hashing import file_hashes
 from .metadata import extract_metadata, readable
 
@@ -15,7 +15,11 @@ def build_report(data: bytes, filename: str, analyzed_at: Optional[datetime] = N
     """Полный анализ файла: хэши, метаданные, признаки ИИ, выводы."""
     meta = extract_metadata(data)
     ai = detect(data, meta.exif, use_ml=use_ml)
-    findings = analyze(meta) + analyze_ai(ai)
+    base = analyze(meta)
+    if ai.signals or ai.c2pa:
+        base = [Finding("NO_EXIF", INFO, "EXIF нет, но в файле есть другие метаданные (C2PA / XMP).")
+                if f.code == "NO_METADATA" else f for f in base]
+    findings = base + analyze_ai(ai)
     return {
         "tool": "PhotoForensics",
         "analyzed_at": (analyzed_at or datetime.now()).isoformat(timespec="seconds"),

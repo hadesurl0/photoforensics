@@ -161,7 +161,8 @@ def risk(report) -> int:
         r = max(r, 85)
     if any(f["level"] == "warning" for f in report["findings"]):
         r = max(r, 45)
-    if "C2PA_TRUSTED" in codes and r <= 45 and not (p and p > .3):
+    if "C2PA_TRUSTED" in codes and not any(f["level"] == "warning" for f in report["findings"]) \
+            and not (p and p > .3):
         r = 6
     return int(min(r, 99))
 

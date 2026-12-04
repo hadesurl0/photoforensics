@@ -2,7 +2,10 @@
 - demo_fake.jpg — «подделка» с EXIF, Photoshop и GPS;
 - demo_clean.jpg — фото без метаданных;
 - demo_ai_sd.png — картинка со служебным блоком Stable Diffusion;
-- demo_ai_xmp.jpg — картинка с меткой IPTC «создано ИИ».
+- demo_ai_xmp.jpg — картинка с меткой IPTC «создано ИИ»;
+- demo_copymove.jpg — сцена, где фрагмент скопирован внутри кадра (copy-move);
+- demo_c2pa_trusted.jpg / demo_c2pa_tampered.jpg — тестовые файлы с подписью C2PA
+  из официального репозитория contentauth/c2pa-python (скачиваются, лицензия MIT/Apache-2.0).
 """
 
 from pathlib import Path
@@ -39,6 +42,49 @@ def gradient(color_a, color_b, size=(800, 600)):
     return img
 
 
+def copymove_scene(size=(900, 600), seed=7):
+    """Текстурная «каменистая» сцена + клон фрагмента в другом месте кадра."""
+    import numpy as np
+    from PIL import ImageFilter
+    rng = np.random.default_rng(seed)
+    w, h = size
+    base = rng.normal(120, 28, (h, w, 3)).clip(0, 255).astype("uint8")
+    img = Image.fromarray(base).filter(ImageFilter.GaussianBlur(2))
+    draw = ImageDraw.Draw(img)
+    for _ in range(140):
+        x, y = rng.integers(0, w), rng.integers(0, h)
+        r = int(rng.integers(6, 38))
+        col = tuple(int(c) for c in rng.integers(30, 230, 3))
+        draw.ellipse([x - r, y - int(r * rng.uniform(.5, 1)), x + r, y + r], fill=col,
+                     outline=tuple(max(0, c - 60) for c in col), width=2)
+    img = img.filter(ImageFilter.GaussianBlur(0.8))
+    noise = rng.normal(0, 6, (h, w, 3))
+    img = Image.fromarray((np.asarray(img, float) + noise).clip(0, 255).astype("uint8"))
+    patch = img.crop((90, 80, 290, 260))
+    img.paste(patch, (560, 330))
+    return img
+
+
+C2PA_FIXTURES = {
+    "demo_c2pa_trusted.jpg": "tests/fixtures/cloud.jpg",
+    "demo_c2pa_tampered.jpg": "tests/fixtures/files-for-reading-tests/XCA.jpg",
+}
+
+
+def fetch_c2pa_fixtures():
+    import urllib.request
+    base = "https://raw.githubusercontent.com/contentauth/c2pa-python/main/"
+    for name, path in C2PA_FIXTURES.items():
+        target = OUT / name
+        if target.exists():
+            continue
+        try:
+            with urllib.request.urlopen(base + path, timeout=20) as r:
+                target.write_bytes(r.read())
+        except Exception as exc:  # без сети просто пропускаем
+            print(f"Не скачал {name}: {exc}")
+
+
 def main():
     OUT.mkdir(exist_ok=True)
 
@@ -66,6 +112,9 @@ def main():
     ai_exif = ai.getexif()
     ai_exif[0x0131] = "Adobe Firefly"
     ai.save(OUT / "demo_ai_xmp.jpg", exif=ai_exif, xmp=XMP.encode())
+
+    copymove_scene().save(OUT / "demo_copymove.jpg", quality=92)
+    fetch_c2pa_fixtures()
     print(f"Готово: {OUT}")
 
 

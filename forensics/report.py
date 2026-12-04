@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Optional
 
 from .ai_detect import detect
-from .analysis import INFO, Finding, analyze, analyze_ai, verdict
+from .analysis import INFO, WARNING, Finding, analyze, analyze_ai, verdict
 from .hashing import file_hashes
 from .metadata import extract_metadata, readable
 
@@ -20,6 +20,12 @@ def build_report(data: bytes, filename: str, analyzed_at: Optional[datetime] = N
         base = [Finding("NO_EXIF", INFO, "EXIF нет, но в файле есть другие метаданные (C2PA / XMP).")
                 if f.code == "NO_METADATA" else f for f in base]
     findings = base + analyze_ai(ai)
+    if is_screenshot(data, meta):
+        findings.append(Finding(
+            "SCREENSHOT", WARNING,
+            "Похоже на скриншот: исходные метаданные и подпись C2PA при этом теряются. "
+            "Ориентируйтесь на нейросеть-детектор.",
+        ))
     return {
         "tool": "PhotoForensics",
         "analyzed_at": (analyzed_at or datetime.now()).isoformat(timespec="seconds"),
@@ -46,6 +52,14 @@ def build_report(data: bytes, filename: str, analyzed_at: Optional[datetime] = N
         "gps": {k: readable(v) for k, v in meta.gps.items()},
         "text": {k: (v if len(v) <= 2000 else v[:2000] + "…") for k, v in meta.text.items()},
     }
+
+
+def is_screenshot(data: bytes, meta) -> bool:
+    """iPhone, Mac и Android помечают скриншоты словом Screenshot в XMP/EXIF."""
+    texts = list(meta.text.values()) + [str(meta.exif.get(k, "")) for k in ("UserComment", "ImageDescription", "Software")]
+    if any("screenshot" in t.lower() for t in texts):
+        return True
+    return b"Screenshot" in data[:262144]
 
 
 def report_to_json(report: dict) -> str:

@@ -4,20 +4,17 @@
 1. Метаданные — следы генераторов (PNG-параметры Stable Diffusion/ComfyUI,
    метка IPTC «trainedAlgorithmicMedia», Content Credentials / C2PA, Software).
    Надёжно, если следы есть, но их легко удалить.
-2. Нейросеть-классификатор (опционально, нужен requirements-ml.txt) —
-   оценивает вероятность генерации по самим пикселям. Это вероятность, а не доказательство.
+2. Ансамбль нейросетей-детекторов из статей CVPR 2025 (Community Forensics,
+   B-Free) — оценивает вероятность генерации по самим пикселям (см. detectors.py).
+   Это вероятность, а не доказательство.
 """
 
-import os
 import re
 from dataclasses import dataclass, field
-from functools import lru_cache
 from io import BytesIO
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from PIL import Image
-
-DEFAULT_MODEL = os.environ.get("PHOTOFORENSICS_AI_MODEL", "haywoodsloan/ai-image-detector-deploy")
 
 MIN_SIDE = 256
 
@@ -61,6 +58,7 @@ class AIResult:
     ml_probability: Optional[float] = None
     ml_model: Optional[str] = None
     ml_error: Optional[str] = None
+    ml_scores: Dict[str, float] = field(default_factory=dict)
     small_image: bool = False
 
     @property
@@ -76,8 +74,16 @@ class AIResult:
             "ml_probability": self.ml_probability,
             "ml_model": self.ml_model,
             "ml_error": self.ml_error,
+            "ml_scores": self.ml_scores,
+            "ml_names": {k: v for k, v in _names().items() if k in self.ml_scores},
+            "ml_scale": scale_label(self.ml_probability) if self.ml_probability is not None else None,
             "small_image": self.small_image,
         }
+
+
+def _names() -> Dict[str, str]:
+    from .detectors import INFO
+    return {k: v.name for k, v in INFO.items()}
 
 
 def _find_generator(text: str) -> Optional[str]:
@@ -138,44 +144,45 @@ def check_metadata(data: bytes, exif: Optional[dict] = None) -> AIResult:
 
 
 def ml_available() -> bool:
-    try:
-        import torch  # noqa: F401
-        import transformers  # noqa: F401
-        return True
-    except ImportError:
-        return False
+    from . import detectors
+    return detectors.deps_available()
 
 
-@lru_cache(maxsize=2)
-def _pipeline(model: str):
-    from transformers import pipeline
-    return pipeline("image-classification", model=model)
+# Словесная шкала силы признака (по образцу ENFSI Guideline for Evaluative Reporting)
+SCALE = [
+    (0.97, "очень сильная поддержка версии «ИИ»"),
+    (0.85, "сильная поддержка версии «ИИ»"),
+    (0.65, "умеренная поддержка версии «ИИ»"),
+    (0.35, "результат неопределённый"),
+    (0.15, "умеренная поддержка версии «настоящее фото»"),
+    (0.0, "сильная поддержка версии «настоящее фото»"),
+]
 
 
-def ml_probability(data: bytes, model: str = DEFAULT_MODEL) -> float:
-    """Вероятность (0..1), что изображение сгенерировано ИИ, по мнению модели."""
-    img = Image.open(BytesIO(data)).convert("RGB")
-    out = _pipeline(model)(img, top_k=None)
-    ai_words = ("artificial", "ai", "fake", "generated", "synthetic")
-    for row in out:
-        if any(w == row["label"].lower() or w in row["label"].lower().split("_") for w in ai_words):
-            return float(row["score"])
-    real = next((r for r in out if r["label"].lower() in ("real", "human", "natural")), None)
-    if real is not None:
-        return 1.0 - float(real["score"])
-    raise ValueError(f"Неизвестные метки модели: {[r['label'] for r in out]}")
+def scale_label(p: float) -> str:
+    for thr, label in SCALE:
+        if p >= thr:
+            return label
+    return SCALE[-1][1]
 
 
 def detect(data: bytes, exif: Optional[dict] = None, use_ml: bool = False,
-           model: str = DEFAULT_MODEL) -> AIResult:
+           models: Optional[tuple] = None) -> AIResult:
     res = check_metadata(data, exif)
     res.ml_available = ml_available()
     w, h = Image.open(BytesIO(data)).size
     res.small_image = min(w, h) < MIN_SIDE
     if use_ml and res.ml_available:
-        res.ml_model = model
+        from . import detectors
+        keys = tuple(models or detectors.DEFAULT_ENSEMBLE)
+        res.ml_model = " + ".join(detectors.INFO[k].name for k in keys if k in detectors.INFO)
         try:
-            res.ml_probability = round(ml_probability(data, model), 4)
+            out = detectors.run(detectors.load_image(data), keys)
+            res.ml_scores = {k: round(v, 4) for k, v in out.scores.items()}
+            if out.probability is not None:
+                res.ml_probability = round(out.probability, 4)
+            if out.errors:
+                res.ml_error = "; ".join(f"{detectors.INFO[k].name}: {e}" for k, e in out.errors.items())
         except Exception as e:
             res.ml_error = str(e)
     return res

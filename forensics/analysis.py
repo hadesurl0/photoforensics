@@ -100,6 +100,8 @@ def verdict(findings: List[Finding]) -> str:
     codes = {f.code for f in findings}
     if codes & {"AI_METADATA", "AI_MODEL_HIGH"}:
         return "Обнаружены признаки генерации нейросетью — изображение, вероятно, не является фотографией."
+    if "SCREENSHOT" in codes:
+        return "Это скриншот: происхождение изображения скрыто, нужна проверка нейросетью."
     if any(f.level == WARNING for f in findings):
         return "Есть признаки вмешательства или потери данных — требуется дополнительная проверка."
     return "Признаков редактирования по метаданным не обнаружено."

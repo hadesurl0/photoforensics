@@ -1,4 +1,4 @@
-"""CLI: python -m forensics photo.jpg|URL [--ml] [--json] [-o report.txt]"""
+"""CLI: python -m forensics photo.jpg|URL [--ml] [--pixels] [--pdf out.pdf] [--case N] [--json] [-o report.txt]"""
 
 import argparse
 import sys
@@ -9,9 +9,13 @@ from .report import build_report, report_to_json, report_to_text
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m forensics", description="Анализ метаданных фото")
+    parser = argparse.ArgumentParser(prog="python -m forensics", description="Криминалистический анализ фото")
     parser.add_argument("files", nargs="+", help="пути к изображениям или ссылки http(s)://")
     parser.add_argument("--ml", action="store_true", help="нейросетевая проверка на ИИ (нужен requirements-ml.txt)")
+    parser.add_argument("--pixels", action="store_true", help="анализ пикселей: ELA, шум, copy-move")
+    parser.add_argument("--pdf", help="сохранить PDF-заключение (для одного файла)")
+    parser.add_argument("--case", help="номер дела для заключения")
+    parser.add_argument("--examiner", help="ФИО эксперта для заключения")
     parser.add_argument("--json", action="store_true", help="вывод в JSON")
     parser.add_argument("-o", "--output", help="сохранить отчёт в файл (для одного файла)")
     args = parser.parse_args(argv)
@@ -29,7 +33,18 @@ def main(argv=None) -> int:
                     code = 1
                     continue
                 data, fname, src = path.read_bytes(), path.name, None
-            report = build_report(data, fname, use_ml=args.ml, source=src)
+            case = {"case_id": args.case, "examiner": args.examiner}
+            report = build_report(data, fname, use_ml=args.ml, source=src,
+                                  pixels=args.pixels or bool(args.pdf), case=case)
+            if args.pdf and len(args.files) == 1:
+                from io import BytesIO
+
+                from PIL import Image
+
+                from .report_pdf import build_pdf
+                images = {**report["_images"], "original": Image.open(BytesIO(data))}
+                Path(args.pdf).write_bytes(build_pdf(report, images, case))
+                print(f"PDF-заключение сохранено: {args.pdf}", file=sys.stderr)
         except FetchError as e:
             print(f"{name}: {e}", file=sys.stderr)
             code = 1

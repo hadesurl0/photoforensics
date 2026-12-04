@@ -49,6 +49,19 @@ def test_c2pa_hides_no_metadata_warning():
     assert report["ai"]["generator"].startswith("OpenAI")
 
 
+def test_screenshot_detected():
+    import io
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+    info = PngInfo()
+    info.add_itxt("XML:com.adobe.xmp", '<x:xmpmeta><exif:UserComment>Screenshot</exif:UserComment></x:xmpmeta>')
+    buf = io.BytesIO()
+    Image.new("RGB", (1170, 2532)).save(buf, "PNG", pnginfo=info)
+    report = build_report(buf.getvalue(), "IMG_0001.PNG")
+    assert "SCREENSHOT" in {f["code"] for f in report["findings"]}
+    assert "скриншот" in report["verdict"]
+
+
 def test_og_image_parsing():
     html = '<html><head><meta property="og:image" content="/img/photo.jpg?a=1&amp;b=2"></head></html>'
     assert find_og_image(html, "https://example.com/item/42") == "https://example.com/img/photo.jpg?a=1&b=2"

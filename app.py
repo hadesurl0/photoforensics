@@ -421,7 +421,9 @@ with tabs[1]:
                 rows = []
                 for cond, label in (("original", "оригинал"), ("jpeg75", "JPEG Q75")):
                     for model, r in (m.get(cond) or {}).items():
-                        rows.append({"Условие": label, "Модель": model, "Accuracy": r["accuracy"],
+                        rows.append({"Условие": label,
+                                     "Модель": " + ".join(detectors.INFO[k].name for k in model.split("+")),
+                                     "Accuracy": r["accuracy"],
                                      "Precision": r["precision"], "Recall": r["recall"], "F1": r["f1"],
                                      "ROC-AUC": r["roc_auc"]})
                 st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",

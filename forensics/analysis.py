@@ -72,21 +72,22 @@ def analyze_ai(ai: AIResult) -> List[Finding]:
     if ai.c2pa and not ai.signals:
         findings.append(Finding(
             "C2PA_FOUND", INFO,
-            "Есть Content Credentials (C2PA) — история создания файла записана. "
-            "Проверить подпись можно на contentcredentials.org/verify.",
+            "Есть Content Credentials (C2PA) — история создания файла записана.",
         ))
     p = ai.ml_probability
     if p is not None:
         pct = round(p * 100)
+        from .ai_detect import scale_label
+        label = scale_label(p)
         if p >= AI_HIGH:
             findings.append(Finding("AI_MODEL_HIGH", WARNING,
-                                    f"Нейросеть-детектор: вероятность ИИ-генерации {pct}% — высокая."))
+                                    f"Ансамбль детекторов ИИ: {pct}% — {label}."))
         elif p >= AI_LOW:
             findings.append(Finding("AI_MODEL_UNSURE", INFO,
-                                    f"Нейросеть-детектор: вероятность ИИ-генерации {pct}% — модель не уверена."))
+                                    f"Ансамбль детекторов ИИ: {pct}% — {label}."))
         else:
             findings.append(Finding("AI_MODEL_LOW", INFO,
-                                    f"Нейросеть-детектор: вероятность ИИ-генерации {pct}% — похоже на настоящее фото."))
+                                    f"Ансамбль детекторов ИИ: {pct}% — {label}."))
     if p is not None and ai.small_image:
         findings.append(Finding("AI_MODEL_SMALL", INFO,
                                 "Изображение меньше 256 px — оценка нейросети ненадёжна."))
@@ -95,13 +96,71 @@ def analyze_ai(ai: AIResult) -> List[Finding]:
     return findings
 
 
+def analyze_provenance(prov) -> List[Finding]:
+    """Выводы по криптографической проверке C2PA."""
+    if prov is None or not prov.available or not prov.present:
+        return []
+    who = prov.signer or "неизвестный подписант"
+    if prov.issuer:
+        who += f" (сертификат: {prov.issuer})"
+    when = f", подписано {prov.signed_at[:19].replace('T', ' ')}" if prov.signed_at else ""
+    out: List[Finding] = []
+    if prov.state == "Trusted":
+        out.append(Finding("C2PA_TRUSTED", INFO, f"Подпись C2PA проверена и доверенная: {who}{when}."))
+    elif prov.state == "Valid":
+        out.append(Finding("C2PA_UNTRUSTED", WARNING,
+                           f"Подпись C2PA математически верна, но подписант не в списке доверия C2PA: {who}{when}."))
+    else:
+        why = "; ".join(f.split(" — ")[-1] for f in prov.failures if "untrusted" not in f) or prov.error or ""
+        out.append(Finding("C2PA_INVALID", WARNING,
+                           "Content Credentials не прошли проверку — файл изменён после подписи или манифест "
+                           f"подделан{': ' + why if why else ''}."))
+    if prov.ai_source:
+        out.append(Finding("C2PA_AI", WARNING, f"Манифест C2PA прямо указывает: {prov.ai_source}."))
+    return out
+
+
+def analyze_pixels(px) -> List[Finding]:
+    """Выводы по анализу пикселей."""
+    if px is None:
+        return []
+    out: List[Finding] = []
+    if px.copymove_found:
+        out.append(Finding("COPY_MOVE", WARNING,
+                           f"Найдено клонирование фрагментов (copy-move): {px.copymove_inliers} пар "
+                           "ключевых точек SIFT подчиняются одному сдвигу — часть кадра скопирована."))
+    if px.ela_suspicious:
+        out.append(Finding("ELA_HOTSPOT", WARNING,
+                           "ELA: есть область с резко иным уровнем ошибки сжатия — возможна вставка фрагмента."))
+    if px.jpeg_quality:
+        out.append(Finding("JPEG_QUALITY", INFO, f"Качество JPEG по таблицам квантования ≈ {px.jpeg_quality}."))
+    return out
+
+
+TAMPER = {"COPY_MOVE", "ELA_HOTSPOT", "C2PA_INVALID"}
+AI_CODES = {"AI_METADATA", "AI_MODEL_HIGH", "C2PA_AI"}
+
+
+def verdict_level(findings: List[Finding]) -> str:
+    codes = {f.code for f in findings}
+    if codes & (AI_CODES | TAMPER):
+        return "red"
+    if any(f.level == WARNING for f in findings):
+        return "orange"
+    return "green"
+
+
 def verdict(findings: List[Finding]) -> str:
     """Короткий итог для шапки отчёта."""
     codes = {f.code for f in findings}
-    if codes & {"AI_METADATA", "AI_MODEL_HIGH"}:
+    if codes & AI_CODES:
         return "Обнаружены признаки генерации нейросетью — изображение, вероятно, не является фотографией."
+    if codes & TAMPER:
+        return "Обнаружены следы монтажа — изображение изменялось после создания."
     if "SCREENSHOT" in codes:
         return "Это скриншот: происхождение изображения скрыто, нужна проверка нейросетью."
     if any(f.level == WARNING for f in findings):
         return "Есть признаки вмешательства или потери данных — требуется дополнительная проверка."
-    return "Признаков редактирования по метаданным не обнаружено."
+    if "C2PA_TRUSTED" in codes:
+        return "Происхождение подтверждено доверенной подписью C2PA, следов монтажа не найдено."
+    return "Признаков редактирования и генерации не обнаружено."

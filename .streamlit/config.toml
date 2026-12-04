@@ -1,11 +1,16 @@
 [theme]
-primaryColor = "#007AFF"
-backgroundColor = "#F6F6F6"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#16181D"
+base = "dark"
+primaryColor = "#3D8BFF"
+backgroundColor = "#0A0C10"
+secondaryBackgroundColor = "#12161D"
+textColor = "#E8ECF2"
+font = "sans serif"
 
 [client]
 toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false
+
+[server]
+maxUploadSize = 50

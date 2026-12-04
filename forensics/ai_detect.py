@@ -29,6 +29,14 @@ AI_GENERATORS = [
     "runway", "grok", "playground ai", "nightcafe", "dreamstudio",
 ]
 
+PRETTY = {
+    "openai": "OpenAI (ChatGPT / DALL·E)", "chatgpt": "OpenAI (ChatGPT)", "gpt-image": "OpenAI (GPT Image)",
+    "dall-e": "OpenAI DALL·E", "dall·e": "OpenAI DALL·E", "dalle": "OpenAI DALL·E", "sora": "OpenAI Sora",
+    "firefly": "Adobe Firefly", "midjourney": "Midjourney", "gemini": "Google Gemini", "imagen": "Google Imagen",
+    "flux": "FLUX", "grok": "xAI Grok", "kandinsky": "Kandinsky", "шедеврум": "Яндекс Шедеврум",
+    "shedevrum": "Яндекс Шедеврум", "leonardo": "Leonardo AI", "ideogram": "Ideogram",
+}
+
 PNG_AI_KEYS = {
     "parameters": "Stable Diffusion (AUTOMATIC1111 / Forge)",
     "prompt": "ComfyUI",
@@ -76,7 +84,7 @@ def _find_generator(text: str) -> Optional[str]:
     low = text.lower()
     for g in AI_GENERATORS:
         if re.search(r"(?<![a-zа-я])" + re.escape(g) + r"(?![a-zа-я])", low):
-            return g
+            return PRETTY.get(g, g)
     return None
 
 

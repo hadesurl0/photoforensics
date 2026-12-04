@@ -23,7 +23,7 @@ def test_stable_diffusion_png():
 def test_iptc_and_software_marker():
     ai = ai_of("demo_ai_xmp.jpg")
     assert any("trainedAlgorithmicMedia" in s for s in ai.signals)
-    assert ai.generator == "firefly"
+    assert ai.generator == "Adobe Firefly"
 
 
 def test_real_photos_have_no_ai_signals():
@@ -35,6 +35,18 @@ def test_ai_verdict():
     report = build_report((SAMPLES / "demo_ai_sd.png").read_bytes(), "demo_ai_sd.png")
     assert "нейросет" in report["verdict"]
     assert "parameters" in report["text"]
+
+
+def test_c2pa_hides_no_metadata_warning():
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (300, 300)).save(buf, "PNG")
+    data = buf.getvalue() + b"c2pa claim_generator OpenAI-API"
+    report = build_report(data, "x.png")
+    codes = {f["code"] for f in report["findings"]}
+    assert "NO_METADATA" not in codes and "NO_EXIF" in codes
+    assert report["ai"]["generator"].startswith("OpenAI")
 
 
 def test_og_image_parsing():

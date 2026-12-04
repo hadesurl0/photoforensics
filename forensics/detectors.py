@@ -62,7 +62,7 @@ INFO: Dict[str, DetectorInfo] = {
         "CVPR 2025", "ViT-B/14 + DINOv2-reg4, 5 кропов 504", "GRIP, некоммерческая",
         "https://arxiv.org/abs/2412.17671"),
     "swinv2": DetectorInfo(
-        "swinv2", "SwinV2 (базовая линия)", "haywoodsloan/ai-image-detector-deploy",
+        "swinv2", "SwinV2", "haywoodsloan/ai-image-detector-deploy",
         "Hugging Face", "SwinV2", "Apache-2.0",
         "https://huggingface.co/haywoodsloan/ai-image-detector-deploy"),
 }

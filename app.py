@@ -149,7 +149,7 @@ if "photo" not in st.session_state:
                     with st.container(border=True):
                         st.markdown(f"**{title}**")
                         st.caption(desc)
-                        if st.button("Проверить", key=f"ex_{fname}", use_container_width=True):
+                        if st.button("Проверить", key=f"ex_{fname}", width="stretch"):
                             set_photo((SAMPLES / fname).read_bytes(), fname, None)
                             st.rerun()
     st.stop()
@@ -185,11 +185,11 @@ with top_l:
         unsafe_allow_html=True,
     )
 with top_r:
-    st.button("↩️ Новая проверка", on_click=reset, use_container_width=True, type="primary")
+    st.button("↩️ Новая проверка", on_click=reset, width="stretch", type="primary")
 
 col_img, col_facts = st.columns([2, 3], gap="large")
 with col_img:
-    st.image(data, use_container_width=True)
+    st.image(data, width="stretch")
     if source and source.startswith("http"):
         short = source if len(source) <= 60 else source[:57] + "…"
         st.caption(f"Источник: [{short}]({source})")
@@ -277,7 +277,7 @@ with tabs["📋 Все метаданные"]:
             + [("GPS " + k, v) for k, v in report["gps"].items()]
             + [("Текст " + k, v) for k, v in report["text"].items()])
     if rows:
-        st.dataframe(pd.DataFrame(rows, columns=["Тег", "Значение"]), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows, columns=["Тег", "Значение"]), width="stretch", hide_index=True)
     else:
         st.info("Метаданных нет — файл, скорее всего, прошёл через мессенджер или соцсеть.")
 
@@ -289,7 +289,7 @@ with tabs["🔐 Хэши"]:
 with tabs["📄 Отчёт"]:
     d1, d2, _ = st.columns([1, 1, 2])
     d1.download_button("📄 Скачать TXT", report_to_text(report), file_name=f"report_{name}.txt",
-                       use_container_width=True, type="primary")
+                       width="stretch", type="primary")
     d2.download_button("🧾 Скачать JSON", report_to_json(report), file_name=f"report_{name}.json",
-                       use_container_width=True)
+                       width="stretch")
     st.code(report_to_text(report), language=None)

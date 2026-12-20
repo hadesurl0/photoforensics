@@ -11,3 +11,4 @@ report_*.txt
 report_*.json
 
 samples/
+data/

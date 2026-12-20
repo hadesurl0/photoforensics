@@ -150,13 +150,57 @@ def verdict_level(findings: List[Finding]) -> str:
     return "green"
 
 
+EDIT_CODES = {"EDITED", "MODIFIED_AFTER_CAPTURE"}
+
+
+def scores(findings: List[Finding], ai_probability=None) -> dict:
+    """Две независимые оси, 0–100: «сгенерировано ИИ» и «смонтировано / обработано».
+
+    Генерация и обработка — разные вопросы: фото из Photoshop может быть настоящим,
+    а картинку из нейросети могли потом подправить в редакторе.
+    """
+    codes = {f.code for f in findings}
+    ai = round(ai_probability * 100) if ai_probability is not None else None
+    if codes & {"AI_METADATA", "C2PA_AI"}:
+        ai = max(ai or 0, 99)
+    edit = 0
+    for code, val in (("NO_METADATA", 25), ("MODIFIED_AFTER_CAPTURE", 50), ("EDITED", 60),
+                      ("ELA_HOTSPOT", 80), ("COPY_MOVE", 95), ("C2PA_INVALID", 95)):
+        if code in codes:
+            edit = max(edit, val)
+    if "C2PA_TRUSTED" in codes and not codes & (TAMPER | EDIT_CODES):
+        edit = 3
+    return {"ai": ai, "edit": edit}
+
+
+def verdict_kind(findings: List[Finding]) -> str:
+    """ai — сгенерировано; tamper — монтаж (клон, вставка, взлом подписи); edited — обработано в
+    редакторе, но признаков ИИ нет; screenshot; unclear — есть вопросы; clean."""
+    codes = {f.code for f in findings}
+    if codes & AI_CODES:
+        return "ai"
+    if codes & TAMPER:
+        return "tamper"
+    if codes & EDIT_CODES:
+        return "edited"
+    if "SCREENSHOT" in codes:
+        return "screenshot"
+    if any(f.level == WARNING for f in findings):
+        return "unclear"
+    return "clean"
+
+
 def verdict(findings: List[Finding]) -> str:
     """Короткий итог для шапки отчёта."""
     codes = {f.code for f in findings}
     if codes & AI_CODES:
-        return "Обнаружены признаки генерации нейросетью — изображение, вероятно, не является фотографией."
+        tail = " Файл к тому же обрабатывали в редакторе." if codes & (EDIT_CODES | TAMPER) else ""
+        return "Обнаружены признаки генерации нейросетью — изображение, вероятно, не является фотографией." + tail
     if codes & TAMPER:
         return "Обнаружены следы монтажа — изображение изменялось после создания."
+    if codes & EDIT_CODES:
+        ai_note = " Признаков генерации нейросетью нет." if "AI_MODEL_LOW" in codes else ""
+        return "Фото обработано в редакторе — это обработка, а не генерация." + ai_note
     if "SCREENSHOT" in codes:
         return "Это скриншот: происхождение изображения скрыто, нужна проверка нейросетью."
     if any(f.level == WARNING for f in findings):

@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir --user torch torchvision --index-url https://down
 
 # Код берём прямо из GitHub — Space пересобирается правкой CACHEBUST
 ARG REPO=https://github.com/hadesurl0/photoforensics
-ARG CACHEBUST=5
+ARG CACHEBUST=6
 RUN echo "build $CACHEBUST" && git clone --depth 1 $REPO . \
     && pip install --no-cache-dir --user -r requirements-ml.txt \
     && python -c "import timm, torch, cv2, c2pa, reportlab, fastapi; print('deps ok')"

@@ -15,45 +15,47 @@
 | Метаданные | EXIF/XMP/PNG: устройство, редактор, даты, GPS, следы генераторов (A1111, ComfyUI, IPTC `trainedAlgorithmicMedia`) | SWGDE Image Authentication, CIPA DC-008 |
 | **C2PA** | Криптопроверка Content Credentials: подпись COSE, цепочка сертификата до **C2PA Trust List**, хэш-привязка к пикселям, история правок | C2PA Spec 2.x, официальный SDK `c2pa-rs` |
 | **Пиксели** | ELA (тепловая карта), карта шума, **copy-move** (SIFT + g2NN + RANSAC), качество JPEG по таблицам квантования | Krawetz 2007; Lyu et al. IJCV 2014; Amerini et al. IEEE TIFS 2011 |
-| **Нейросети** | Ансамбль детекторов ИИ (модели из статей CVPR 2025 + SwinV2), вывод по словесной шкале | Park & Owens, *Community Forensics*, CVPR 2025; Guillaro et al., *B-Free*, CVPR 2025; ENFSI 2015 |
+| **Нейросеть PF-Detect** | Наш детектор ИИ: замороженный энкодер PE-Core-L (Meta) + линейный слой, обучен по рецепту SSAFE на OpenFake 2026 и Reddit; тепловая карта «где ИИ»; вывод по словесной шкале | Lee et al., *SSAFE*, KAIST 2026; OpenFake v2 (McGill/Mila); ENFSI 2015 |
 
-### Детекторы ИИ
+### Детектор ИИ PF-Detect (наша модель)
 
-| Модель | Архитектура | Как обучена | Инференс как у авторов |
-|---|---|---|---|
-| Community Forensics | ViT-S/16, 384 | 2.7 млн картинок от **4803 генераторов** | Resize 440 → CenterCrop 384, sigmoid |
-| B-Free | ViT-B/14 + DINOv2-reg4 | «bias-free»: фейки — самореконструкции реальных фото через SD 2.1 + инпейнт | без ресайза, 5 кропов 504×504, среднее логитов |
-| SwinV2 (база) | SwinV2 | haywoodsloan/ai-image-detector-deploy | — (оставлена для сравнения) |
+Рецепт из статьи SSAFE (Lee et al., KAIST, 2026): большой **замороженный** мультимодальный энкодер + **линейный** классификатор поверх его признаков. Такой детектор не переобучается на артефакты конкретных генераторов и поэтому лучше переносится на новые.
 
-Логиты моделей усредняются (late fusion); по умолчанию ансамбль B-Free + SwinV2 (выбор — по замеру ниже), набор меняется в боковой панели или переменной `PHOTOFORENSICS_DETECTORS`. Реализация B-Free проверена на демо-картинках авторов: логиты совпали до третьего знака.
+- **Данные.** [OpenFake v2](https://huggingface.co/datasets/ComplexDataLab/OpenFake) (CC-BY-NC-4.0): 12 000 картинок из train (75 генераторов от SD 1.5 до GPT-Image-1, Flux 1.1 Pro, Midjourney 6; реальные — LAION, Pexels). Плюс 6 139 картинок из Reddit-части, где ни один ID не пересекается с тестом.
+- **Устойчивость.** Каждая картинка дублируется «как из мессенджера»: уменьшение 0.5–1.0 и JPEG 50–95.
+- **Энкодеры.** Сравнили 4 замороженных: PE-Core-L/14-336, PE-Core-B/16, SigLIP2-SO400M, CLIP ViT-L/14. Лучший — **PE-Core-L**, как и у авторов SSAFE.
+- **Обучение.** Эмбеддинги считались на GPU (Hugging Face Jobs, L4, ~1 ч), логистическая регрессия — на CPU за минуту. Код: `scripts/extract_embeddings.py`, `scripts/train_probe.py`. Веса головы — `forensics/weights/pfdetect.json` (30 КБ).
+- **Тепловая карта.** 9 перекрывающихся окон, каждое оценивает детектор (`pfdetect.heatmap`).
 
-## Точность на тестовом наборе
+## Точность
 
-Протокол как в AIGIBench / B-Free: порог 0.5, accuracy, balanced accuracy, precision, recall, F1, ROC-AUC, плюс устойчивость к пережатию JPEG Q75 (как в мессенджерах).
+Тест — части OpenFake, которые модель **не видела**. `core/test` — новые генераторы: GPT-Image-1.5 и 2, Nano Banana Pro, Midjourney 7, Z-Image, Flux.2, Veo-3, Sora-2, Seedream 5 и реальные ImageNet и DOCCI. `reddit/test` — картинки «из дикой природы»: мемы, скриншоты, кадры из видео.
 
-Набор: [Robo531/ai-detector-benchmark-test-data](https://huggingface.co/datasets/Robo531/ai-detector-benchmark-test-data) (test, Apache-2.0) — **140 изображений**: 58 ИИ (**GPT Image 1.5, Nano Banana Pro, SeeDream 4.5, FLUX.1, SDXL**) и 82 реальных (COCO, ImageNet, Food-101, портреты, авто, мебель, живопись, абстракции).
+| Набор | n | Accuracy | ROC-AUC | Accuracy после JPEG + ресайза |
+|---|---|---|---|---|
+| OpenFake core/test (новые генераторы) | 4 070 | **95.3%** | **0.997** | 91.9% |
+| OpenFake reddit/test | 2 009 | **98.1%** | **0.997** | 97.0% |
+| reddit/test без «двойников» из обучения (cos < 0.9) | 1 612 | **97.8%** | — | 96.7% |
 
-| Модель / ансамбль | Accuracy | Precision | Recall | F1 | ROC-AUC | Accuracy после JPEG Q75 | ROC-AUC после JPEG Q75 |
-|---|---|---|---|---|---|---|---|
-| Community Forensics | 0.70 | 0.71 | 0.47 | 0.56 | 0.84 | 0.62 | 0.77 |
-| B-Free | 0.65 | 0.59 | 0.50 | 0.54 | 0.67 | 0.60 | 0.59 |
-| SwinV2 | 0.88 | 0.81 | 0.93 | 0.86 | 0.96 | 0.86 | 0.91 |
-| Community Forensics + B-Free | 0.71 | 0.71 | 0.52 | 0.60 | 0.80 | 0.64 | 0.72 |
-| **B-Free + SwinV2** (по умолчанию) | **0.89** | **0.82** | **0.93** | **0.87** | **0.94** | **0.85** | **0.89** |
-| Community Forensics + B-Free + SwinV2 | 0.88 | 0.85 | 0.86 | 0.85 | 0.90 | 0.76 | 0.86 |
+**Старая модель против новой** на одних и тех же 331 картинке из теста OpenFake (`scripts/evaluate.py`, CPU, как на сайте):
 
-| Recall по генераторам | GPT Image 1.5 | Nano Banana Pro | SeeDream 4.5 | FLUX.1 | SDXL |
-|---|---|---|---|---|---|
-| Community Forensics | 31% | 42% | 50% | 0% | 100% |
-| B-Free | 0% | 50% | 92% | 0% | 100% |
-| SwinV2 | 92% | 100% | 92% | 100% | 83% |
-| B-Free + SwinV2 | 85% | 100% | 100% | 89% | 92% |
+| | B-Free + SwinV2 (было) | PF-Detect (стало) |
+|---|---|---|
+| Accuracy | 83.1% | **90.6%** |
+| Recall (ловим ИИ) | 73.0% | **87.3%** |
+| Новые генераторы: accuracy / recall | 85.8% / 74.3% | **95.5% / 94.1%** |
+| ROC-AUC | 0.943 | **0.985** |
+| Специфичность (реальные фото не обвиняем) | **99.2%** | 96.1% |
 
-**Что это значит (честно):**
-- Модели из статей CVPR 2025 сильны на «своих» генераторах (SDXL — 100%), но на новейших мультимодальных — GPT Image 1.5, FLUX — почти слепы. Это ровно та проблема обобщения, о которой пишут сами авторы и бенчмарки 2025–2026 (AIGIBench, GPT Image2 & Nano Banana2 benchmark).
-- SwinV2 в одиночку почти так же хорош, как ансамбль. Но B-Free + SwinV2 реже обвиняет **настоящие фото**: на реальных фотографиях после JPEG Q75 ложных срабатываний 4% против 6% у одной SwinV2 (precision 0.96). Для экспертизы ложное обвинение хуже пропуска, поэтому по умолчанию включён ансамбль. Плюс две модели с разной архитектурой и обучением — меньше риск, что обе ошибутся одинаково.
-- Комбинация выбрана на этом же наборе, так что цифры — оптимистичная оценка; на чужих данных ждём ниже. Ошибки на реальных портретах (студийная ретушь) и рисунках есть у всех моделей.
-- Поэтому нейросеть в PhotoForensics — **один из пяти** признаков, а не приговор: C2PA и метаданные ловят GPT Image даже там, где пиксельные детекторы ошибаются.
+*(Сравнение сделано до дообучения на Reddit; после него Reddit вырос с 79.9% до 98.1%.)*
+
+**Честно об ограничениях:**
+- Хуже всего ловятся «дизайнерские» генераторы с плоской графикой: Recraft (37%), Ideogram (69%).
+- На старом наборе Robo-140 у PF-Detect 84.3%. «Реальные портреты» там — выровненные лица 1024×1024 в формате FFHQ, на таких учат StyleGAN, и модель принимает их за ИИ. Картины WikiArt — 50%.
+- Старая B-Free + SwinV2 давала на Robo-140 89%, но её подбирали прямо на этом наборе. Для неё это оптимистичная оценка, а для PF-Detect это чужие данные.
+- Поэтому нейросеть — **один из пяти** признаков, а не приговор. C2PA и метаданные доказывают происхождение там, где пиксельный детектор сомневается.
+
+Старые детекторы (B-Free, SwinV2, Community Forensics) остались в коде для сравнения: `PHOTOFORENSICS_DETECTORS=bfree,swinv2`. Их прежний замер на Robo-140 — в `eval_results/metrics.json`.
 
 **Пиксельные методы** (49 реальных фото → чистая версия, склейка, copy-move; `scripts/eval_pixels.py`):
 
@@ -66,7 +68,8 @@
 
 Воспроизвести:
 ```bash
-python scripts/evaluate.py data/evalset --detectors commfor,bfree,swinv2 --jpeg 75
+python scripts/evaluate.py data/evalset --detectors pfdetect,bfree,swinv2 --jpeg 75
+python scripts/train_probe.py --emb data/emb          # эмбеддинги: hf.co/datasets/hades12322/photoforensics-embeddings
 python scripts/eval_pixels.py data/evalset --n 49
 ```
 
@@ -80,10 +83,11 @@ cd photoforensics
 python3 -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements-ml.txt                      # всё, включая нейросети (~1.5 ГБ)
 # или pip install -r requirements.txt                   # без нейросетей
-streamlit run app.py
+uvicorn server:app --port 8000                          # сайт: http://localhost:8000
+# старый интерфейс тоже работает: streamlit run app.py
 ```
 
-Первая нейросетевая проверка скачивает веса: B-Free (320 МБ, сервер GRIP) и SwinV2 (Hugging Face); Community Forensics (87 МБ) — по желанию. Примеры в `samples/` создаются автоматически.
+Первая нейросетевая проверка скачивает энкодер PE-Core-L (1.3 ГБ, Hugging Face); голова PF-Detect уже лежит в репозитории. API с документацией: `http://localhost:8000/docs`. Примеры в `samples/` создаются автоматически.
 
 ### Командная строка
 
@@ -104,13 +108,17 @@ pytest
 
 ```
 photoforensics/
-├── app.py                    # веб-интерфейс (Streamlit)
+├── server.py                 # бэкенд FastAPI + REST API
+├── web/                      # фронтенд (HTML/CSS/JS без фреймворков)
+├── app.py                    # старый интерфейс (Streamlit)
 ├── forensics/
 │   ├── metadata.py           # EXIF, GPS
 │   ├── hashing.py            # MD5 / SHA-1 / SHA-256
 │   ├── provenance.py         # проверка подписи C2PA (c2pa-rs + C2PA Trust List)
 │   ├── pixels.py             # ELA, шум, copy-move, таблицы JPEG
-│   ├── detectors.py          # Community Forensics, B-Free, SwinV2
+│   ├── detectors.py          # реестр детекторов: PF-Detect, B-Free, SwinV2, Community Forensics
+│   ├── pfdetect.py           # наш детектор + тепловая карта
+│   ├── weights/pfdetect.json # веса линейной головы
 │   ├── ai_detect.py          # следы ИИ в метаданных + ансамбль
 │   ├── analysis.py           # правила → выводы и вердикт
 │   ├── report.py             # отчёт JSON/TXT, цепочка хранения
@@ -119,9 +127,12 @@ photoforensics/
 │   └── __main__.py           # CLI
 ├── scripts/
 │   ├── make_samples.py       # демо-файлы
+│   ├── extract_embeddings.py # эмбеддинги OpenFake на GPU (HF Jobs)
+│   ├── train_probe.py        # обучение PF-Detect и выбор энкодера
 │   ├── evaluate.py           # замер точности детекторов ИИ
 │   └── eval_pixels.py        # замер пиксельных методов
-├── eval_results/             # метрики (metrics.json, pixels.json)
+├── eval_results/             # метрики (detector_v3.json — PF-Detect, metrics.json, pixels.json)
+├── space/Dockerfile          # сборка онлайн-версии на Hugging Face Spaces
 └── tests/
 ```
 

@@ -63,8 +63,8 @@ def main():
     ap.add_argument("--emb", default="data/emb")
     ap.add_argument("--out", default="eval_results/detector_v3.json")
     ap.add_argument("--weights", default="forensics/weights/pfdetect.json")
-    ap.add_argument("--extra", default="reddit_train", help="доп. обучающие данные (картинки из соцсетей), если есть")
-    ap.add_argument("--extra-weight", type=float, default=3.0)
+    ap.add_argument("--extra", default="reddit_train:2,core_train_ps:1",
+                    help="доп. обучающие наборы с весами: Reddit (соцсети) и core_train_ps («фотошоп» поверх OpenFake)")
     a = ap.parse_args()
     emb = Path(a.emb)
     report = {"method": "SSAFE-style linear probe on frozen multimodal encoder (Lee et al., 2026)",
@@ -79,12 +79,15 @@ def main():
         ytr = np.concatenate([y, y])
         wtr = np.ones(len(ytr))
         n_extra = 0
-        if a.extra and (emb / f"{a.extra}__{enc}.npz").exists():
-            ec, ea, ey, _ = load(emb, a.extra, enc)
+        for item in filter(None, a.extra.split(",")):
+            tag, _, wt = item.partition(":")
+            if not (emb / f"{tag}__{enc}.npz").exists():
+                continue
+            ec, ea, ey, _ = load(emb, tag, enc)
             xtr = np.concatenate([xtr, l2(ec), l2(ea)])
             ytr = np.concatenate([ytr, ey, ey])
-            wtr = np.concatenate([wtr, np.full(2 * len(ey), a.extra_weight)])
-            n_extra = len(ey)
+            wtr = np.concatenate([wtr, np.full(2 * len(ey), float(wt or 1))])
+            n_extra += len(ey)
         mu, sd = xtr.mean(0), xtr.std(0) + 1e-6
         xtr = (xtr - mu) / sd
         vc, va, vy, _ = load(emb, "core_validation", enc)
@@ -97,7 +100,7 @@ def main():
         C = max(res, key=lambda c: res[c][0])
         model = res[C][1]
         out = {"name": NICE[enc], "timm": TIMM[enc], "C": C, "val_acc": res[C][0], "dim": int(xc.shape[1]), "extra_train": n_extra}
-        for tag in ("core_test", "reddit_test"):
+        for tag in ("core_test", "core_test_ps", "reddit_test"):
             if not (emb / f"{tag}__{enc}.npz").exists():
                 continue
             tc, ta, ty, tmeta = load(emb, tag, enc)

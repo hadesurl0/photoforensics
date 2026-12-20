@@ -65,6 +65,23 @@ def degrade(img, rng):
     return Image.open(io.BytesIO(buf.getvalue())).convert("RGB")
 
 
+PS_AUG = os.environ.get("PS_AUG") == "1"  # «фотошоп» поверх каждой картинки, метка не меняется
+
+
+def _photoshop():
+    try:
+        from photoshop_aug import photoshop
+    except ImportError:  # на HF Jobs модуль лежит рядом в датасете
+        import importlib.util
+        from huggingface_hub import hf_hub_download
+        spec = importlib.util.spec_from_file_location(
+            "photoshop_aug", hf_hub_download(REPO, "photoshop_aug.py", repo_type="dataset"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        photoshop = mod.photoshop
+    return photoshop
+
+
 def decode(args):
     raw, seed = args
     try:
@@ -72,6 +89,8 @@ def decode(args):
         if im.format == "JPEG":
             im.draft("RGB", (SHORT * 2, SHORT * 2))
         im = canon(im)
+        if PS_AUG:
+            im = canon(_photoshop()(im, seed)[0])
         au = degrade(im, random.Random(seed))
         out = []
         for x in (im, au):
@@ -123,6 +142,7 @@ def main():
     for tag, prefix, n, nfiles in PLAN:
         if n <= 0:
             continue
+        tag = tag + os.environ.get("TAG_SUFFIX", "")
         files = sorted(f for f in files_all if f.split(DS + "/")[1].startswith(prefix))
         rng.shuffle(files)
         files = files[:nfiles]

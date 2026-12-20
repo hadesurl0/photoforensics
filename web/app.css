@@ -225,3 +225,21 @@ footer { max-width: 1080px; margin: 40px auto 0; padding: 18px 22px 30px; color:
   .queue-head b { font-size: 22px; }
   .verdict .tagbox > div { display: flex; align-items: baseline; gap: 10px; }
 }
+
+/* ---------- вывод: две независимые оси «ИИ» и «монтаж» ---------- */
+.verdict .kindbox { display: flex; flex-direction: column; gap: 6px; align-self: start; }
+.verdict .kindbox .kind { font-size: 30px; font-weight: 700; letter-spacing: -.04em; line-height: 1.05; }
+.verdict .kindbox .of { font-size: 13px; color: var(--sub); }
+.verdict.k-ai .kind { color: #8E3BD6; } .verdict.k-tamper .kind { color: var(--red); }
+.verdict.k-edited .kind { color: #C2570A; } .verdict.k-clean .kind { color: var(--green); } .verdict.k-unclear .kind { color: var(--sub); }
+.verdict.k-ai .ttl { color: var(--ink); }
+.axes { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 16px 0 12px; max-width: 640px; }
+.axis .ah { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; font-weight: 500; }
+.axis .ah b { font-size: 28px; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.axis .abar { height: 6px; border-radius: 999px; background: var(--fill); overflow: hidden; margin-top: 4px; }
+.axis .abar i { display: block; height: 100%; border-radius: 999px; transition: width .7s cubic-bezier(.3,.7,.4,1); }
+.a-ai .abar i { background: #AF52DE; } .a-ai .ah b { color: #8E3BD6; }
+.a-edit .abar i { background: #FF9500; } .a-edit .ah b { color: #C2570A; }
+.axis .ad { font-size: 12px; color: var(--sub); margin-top: 4px; }
+.dot.ai { background: #AF52DE; }
+@media (max-width: 620px) { .axes { grid-template-columns: 1fr; } .verdict .kindbox { flex-direction: row; align-items: baseline; gap: 12px; } }

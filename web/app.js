@@ -117,6 +117,7 @@ function renderQueue() {
 }
 function shortVerdict(d) {
   const c = new Set(d.findings.map((f) => f.code));
+  if (d.verdict_kind) return KIND[d.verdict_kind].short;
   if (["AI_METADATA", "C2PA_AI", "AI_MODEL_HIGH"].some((x) => c.has(x))) return "ИИ-генерация";
   if (["COPY_MOVE", "C2PA_INVALID", "ELA_HOTSPOT"].some((x) => c.has(x))) return "монтаж";
   return d.verdict_level === "green" ? "чисто" : "есть вопросы";
@@ -135,6 +136,20 @@ function risk(d) {
   if (warn) r = Math.max(r, 45);
   if (codes.has("C2PA_TRUSTED") && !warn && !(p > 0.3)) r = 6;
   return Math.min(r, 99);
+}
+const KIND = {
+  ai: { short: "ИИ-генерация", title: "ИИ-генерация", cls: "ai" },
+  tamper: { short: "монтаж", title: "Монтаж", cls: "tamper" },
+  edited: { short: "обработка", title: "Обработка", cls: "edited" },
+  screenshot: { short: "скриншот", title: "Скриншот", cls: "unclear" },
+  unclear: { short: "есть вопросы", title: "Есть вопросы", cls: "unclear" },
+  clean: { short: "чисто", title: "Чисто", cls: "clean" },
+};
+function axes(sc) {
+  const row = (name, hint, v, cls) => `<div class="axis ${cls}"><div class="ah"><span>${name}</span><b>${v == null ? "—" : v + "%"}</b></div>
+    <div class="abar"><i style="width:${v == null ? 0 : Math.max(2, v)}%"></i></div><div class="ad">${hint}</div></div>`;
+  return `<div class="axes">${row("Генерация нейросетью", "PF-Detect + метки ИИ в файле и C2PA", sc.ai, "a-ai")}
+    ${row("Монтаж и обработка", "редактор в метаданных, ELA, клонирование, подпись C2PA", sc.edit, "a-edit")}</div>`;
 }
 function tag(score, n) {
   return `<div class="tagbox" aria-label="Риск ${score} из 100"><div><div class="num">${score}</div><div class="of">риск из 100</div></div><div class="of">Объект № ${n}</div></div>`;
@@ -164,8 +179,10 @@ function renderResult() {
   const warns = d.findings.filter((f) => f.level === "warning").length;
   $("#verdict").className = `verdict ${d.verdict_level}`;
   const score = risk(d), num = state.items.indexOf(item) + 1;
-  $("#verdict").innerHTML = `${tag(score, num)}<div class="body"><div class="lbl">Вывод эксперта</div><div class="ttl">${esc(d.verdict)}</div>
-    ${scale(score)}<div class="sub">${esc(d.file.name)}. Тревожных признаков: ${warns} из ${d.findings.length}. SHA-256 <span class="mono">${esc(d.hashes.sha256.slice(0, 16))}…</span></div></div>
+  const K = KIND[d.verdict_kind] || KIND.unclear, sc = d.scores || { ai: d.ai?.ml_probability != null ? pct(d.ai.ml_probability) : null, edit: 0 };
+  $("#verdict").className = `verdict ${d.verdict_level} k-${K.cls}`;
+  $("#verdict").innerHTML = `<div class="kindbox"><div class="kind">${K.title}</div><div class="of">Объект № ${num}</div></div><div class="body"><div class="lbl">Вывод эксперта</div><div class="ttl">${esc(d.verdict)}</div>
+    ${axes(sc)}<div class="sub">${esc(d.file.name)}. Тревожных признаков: ${warns} из ${d.findings.length}. SHA-256 <span class="mono">${esc(d.hashes.sha256.slice(0, 16))}…</span></div></div>
     <div class="act"><button class="btn primary" id="go-pdf">Оформить заключение</button></div>`;
   $("#go-pdf").onclick = () => openTab("report");
 

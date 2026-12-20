@@ -6,7 +6,7 @@ from typing import Optional
 
 from .ai_detect import detect
 from .analysis import (INFO, WARNING, Finding, analyze, analyze_ai, analyze_pixels,
-                       analyze_provenance, verdict, verdict_level)
+                       analyze_provenance, scores, verdict, verdict_kind, verdict_level)
 from .hashing import file_hashes
 from .metadata import extract_metadata, readable
 
@@ -109,6 +109,8 @@ def build_report(data: bytes, filename: str, analyzed_at: Optional[datetime] = N
         "provenance": prov.to_dict() if prov is not None else None,
         "pixels": px.to_dict() if px is not None else None,
         "verdict_level": verdict_level(findings),
+        "verdict_kind": verdict_kind(findings),
+        "scores": scores(findings, ai.ml_probability),
         "evaluation": _evaluation(list(ai.ml_scores)) if ai.ml_scores else None,
         "_images": images,
         "file": {

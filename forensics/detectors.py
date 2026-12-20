@@ -50,6 +50,12 @@ class DetectorInfo:
 
 
 INFO: Dict[str, DetectorInfo] = {
+    "pfdetect": DetectorInfo(
+        "pfdetect", "PF-Detect (наша модель)",
+        "Обучена нами по рецепту SSAFE: Lee et al. Simple and Strong AI-Generated Image Detection "
+        "via Frozen Vision Encoders (KAIST, 2026) на датасете OpenFake v2",
+        "SSAFE 2026 · OpenFake", "PE-Core (Meta) + линейный классификатор", "веса — наши; энкодер Apache-2.0",
+        "https://arxiv.org/abs/2606.08634"),
     "commfor": DetectorInfo(
         "commfor", "Community Forensics",
         "Park, Owens. Community Forensics: Using Thousands of Generators to Train Fake Image Detectors",
@@ -67,8 +73,10 @@ INFO: Dict[str, DetectorInfo] = {
         "https://huggingface.co/haywoodsloan/ai-image-detector-deploy"),
 }
 
+_HAS_PF = (Path(__file__).with_name("weights") / "pfdetect.json").exists()
 DEFAULT_ENSEMBLE = tuple(
-    k.strip() for k in os.environ.get("PHOTOFORENSICS_DETECTORS", "bfree,swinv2").split(",") if k.strip()
+    k.strip() for k in os.environ.get("PHOTOFORENSICS_DETECTORS", "pfdetect" if _HAS_PF else "bfree,swinv2").split(",")
+    if k.strip()
 )
 
 
@@ -206,7 +214,13 @@ def swinv2_logit(img) -> float:
     return _logit(fake)
 
 
-RUNNERS: Dict[str, Callable] = {"commfor": commfor_logit, "bfree": bfree_logit, "swinv2": swinv2_logit}
+def pfdetect_logit(img) -> float:
+    from . import pfdetect
+    return pfdetect.logit(img)
+
+
+RUNNERS: Dict[str, Callable] = {"pfdetect": pfdetect_logit, "commfor": commfor_logit, "bfree": bfree_logit,
+                                "swinv2": swinv2_logit}
 
 
 @dataclass
@@ -226,7 +240,9 @@ def run(img, detectors=DEFAULT_ENSEMBLE) -> EnsembleResult:
     logits = []
     for key in detectors:
         try:
-            lg = RUNNERS[key](img)
+            import torch
+            with torch.inference_mode():  # grad-режим у torch свой в каждом потоке веб-сервера
+                lg = RUNNERS[key](img)
         except Exception as exc:  # одна модель упала — остальные работают
             res.errors[key] = f"{type(exc).__name__}: {exc}"[:200]
             continue

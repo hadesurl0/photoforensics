@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhotoForensics — лаборатория криминалистики изображений</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%233D8BFF%22/%3E%3Ccircle cx=%2210.5%22 cy=%2210.5%22 r=%225%22 fill=%22none%22 stroke=%22white%22 stroke-width=%222%22/%3E%3Cpath d=%22M14.5 14.5 19 19%22 stroke=%22white%22 stroke-width=%222%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="logo" href="/" aria-label="PhotoForensics">
+    <span class="mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#15171B" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></span>
+    <span><b>PhotoForensics</b><small></small></span>
+  </a>
+  <div class="top-right">
+    <span class="pill" id="pill-ml">ИИ-детектор…</span>
+    <span class="pill" id="pill-c2pa">C2PA…</span>
+    <a class="pill link" href="/docs" target="_blank" rel="noopener">API для разработчиков</a>
+    <a class="pill link" href="https://github.com/hadesurl0/photoforensics" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</header>
+
+<main>
+  <!-- ======================= ВВОД ======================= -->
+  <section id="home">
+    <div class="hero">
+      <h1>Настоящее фото, монтаж или <span class="grad">нейросеть</span>?</h1>
+      <p>Пять проверок, как в настоящей лаборатории. Одна кнопка. Готовое PDF-заключение.</p>
+      <ol class="steps">
+        <li><i>1</i><div><b>Метаданные и хэши</b><br><span>камера, дата, GPS, программа; SHA-256 для цепочки хранения</span></div></li>
+        <li><i>2</i><div><b>Подпись C2PA</b><br><span>криптопроверка Content Credentials по спискам доверия</span></div></li>
+        <li><i>3</i><div><b>Пиксели</b><br><span>ELA, шум и поиск клонированных фрагментов</span></div></li>
+        <li><i>4</i><div><b>Наш детектор ИИ</b><br><span>обучен на OpenFake 2026: GPT Image, Nano Banana, Flux, Midjourney</span></div></li>
+        <li><i>5</i><div><b>Заключение</b><br><span>PDF с выводом по шкале ENFSI и цепочкой хранения</span></div></li>
+      </ol>
+    </div>
+
+    <div class="input card">
+      <div class="seg" role="tablist" aria-label="Способ загрузки">
+        <button class="on" data-tab="file">Файлы</button>
+        <button data-tab="url">Ссылка</button>
+        <button data-tab="cam">Камера</button>
+        <button data-tab="demo">Примеры</button>
+      </div>
+
+      <div class="pane on" data-pane="file">
+        <div class="exhibit"><span class="corner" aria-hidden="true"></span><label class="drop" id="drop">
+          <input type="file" id="files" accept="image/*" multiple hidden>
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <b>Перетащите фото сюда</b>
+          <span>Или нажмите, чтобы выбрать. Можно несколько сразу, можно вставить из буфера. JPEG, PNG, WebP, TIFF — до 50 МБ.</span>
+        </label></div>
+      </div>
+
+      <div class="pane" data-pane="url">
+        <form class="row" id="url-form">
+          <input type="url" id="url" placeholder="https://… ссылка на фото или страницу с превью" aria-label="Ссылка на фото" required>
+          <button class="btn primary" type="submit">Исследовать</button>
+        </form>
+        <p class="muted">Подходит прямая ссылка на картинку или страница (берём og:image). Внутренние адреса сети заблокированы.</p>
+      </div>
+
+      <div class="pane" data-pane="cam">
+        <div class="cam">
+          <video id="video" playsinline muted></video>
+          <div class="row">
+            <button class="btn" id="cam-on" type="button">Включить камеру</button>
+            <button class="btn primary" id="cam-shot" type="button" disabled>Сделать снимок</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane" data-pane="demo"><div class="samples" id="samples"></div></div>
+
+      <div class="opts">
+        <label class="sw"><input type="checkbox" id="opt-ml" checked><span></span> Детектор ИИ</label>
+        <label class="sw"><input type="checkbox" id="opt-px" checked><span></span> Анализ пикселей (ELA, шум, copy-move)</label>
+      </div>
+    </div>
+
+    <div class="metrics" id="metrics"></div>
+  </section>
+
+  <!-- ======================= ОЧЕРЕДЬ ======================= -->
+  <section id="queue-wrap" hidden>
+    <div class="queue-head"><b>Объекты исследования</b><button class="btn ghost" id="new">Добавить файлы</button></div>
+    <div class="queue" id="queue"></div>
+  </section>
+
+  <!-- ======================= РЕЗУЛЬТАТ ======================= -->
+  <section id="result" hidden>
+    <div class="verdict" id="verdict"></div>
+    <div class="signals" id="signals"></div>
+    <nav class="tabs" id="tabs" aria-label="Разделы заключения">
+      <button class="on" data-t="overview">Обзор</button>
+      <button data-t="ai">Нейросеть</button>
+      <button data-t="c2pa">C2PA</button>
+      <button data-t="px">Пиксели</button>
+      <button data-t="map">Карта</button>
+      <button data-t="meta">Метаданные</button>
+      <button data-t="hash">Хэши и хранение</button>
+      <button data-t="report">Заключение</button>
+    </nav>
+    <div class="tab on" data-t="overview" id="t-overview"></div>
+    <div class="tab" data-t="ai" id="t-ai"></div>
+    <div class="tab" data-t="c2pa" id="t-c2pa"></div>
+    <div class="tab" data-t="px" id="t-px"></div>
+    <div class="tab" data-t="map" id="t-map"></div>
+    <div class="tab" data-t="meta" id="t-meta"></div>
+    <div class="tab" data-t="hash" id="t-hash"></div>
+    <div class="tab" data-t="report" id="t-report"></div>
+  </section>
+</main>
+
+<footer>Курсовой проект МУИТ по цифровой криминалистике. Команда: Мирланов А., Жумаханова К., Мурат Р.</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+<script src="/web/app.js" defer></script>
+</body>
+</html>

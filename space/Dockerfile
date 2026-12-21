@@ -16,15 +16,14 @@ RUN pip install --no-cache-dir --user torch torchvision --index-url https://down
 
 # Код берём прямо из GitHub — Space пересобирается правкой CACHEBUST
 ARG REPO=https://github.com/hadesurl0/photoforensics
-ARG CACHEBUST=6
+ARG CACHEBUST=7
 RUN echo "build $CACHEBUST" && git clone --depth 1 $REPO . \
     && pip install --no-cache-dir --user -r requirements-ml.txt \
     && python -c "import timm, torch, cv2, c2pa, reportlab, fastapi; print('deps ok')"
 
-# Веса моделей (наш PF-Detect + энкодер, B-Free, SwinV2), списки доверия C2PA и примеры — при сборке
-RUN python -c "from forensics import detectors as d, provenance as p, pfdetect as f; \
-f.available() and f._encoder(); d._bfree_weights(); d._swin_pipe(); \
-[p._pem(n) for n in p.TRUST_URLS]; print('weights ok')" ; python scripts/make_samples.py
+# Энкодер PF-Detect и списки доверия C2PA скачиваем при сборке (старые B-Free/SwinV2 — только по запросу)
+RUN timeout 900 python -c "from forensics import provenance as p, pfdetect as f; f._encoder(); \
+[p._pem(n) for n in p.TRUST_URLS]; print('weights ok')" ; timeout 300 python scripts/make_samples.py ; true
 
 EXPOSE 7860
 CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "7860"]
